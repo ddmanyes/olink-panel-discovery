@@ -14,37 +14,77 @@ olink-panel demo                        # run end to end on synthetic data
 
 ## Why it exists
 
-Small-cohort proteomics has a characteristic failure. Rank thousands of assays on
-every sample you have, pick the best few, cross-validate, publish an AUC above 0.95.
-The held-out fold was never held out — it helped choose the features. The number
-does not replicate, and by the time you find out you have a paper, a panel, and a
-problem.
+### The trap almost every small-cohort paper walks into
 
-This package makes that failure **measurable** rather than avoidable-in-principle.
+You have 40 cases and 40 controls, 5,000 assays each, and you want the markers that
+separate the groups. The standard route is four steps:
+
+1. Rank every assay by p-value **across all 80 subjects**, keep the best 20
+2. Fit a model on those 20
+3. Cross-validate, get AUC 0.96
+4. Publish
+
+Step 3 looks rigorous — every fold holds out test subjects who took no part in
+training. **But step 1 already looked at all 80.**
+
+Those 20 assays were chosen *because* they separated **these 80 people**, and every
+fold's test subjects come from those same 80. So the test data was never really held
+out: it had already helped decide which assays were worth looking at.
+
+Here is why that matters. Among 5,000 assays of pure noise, dozens will separate your
+particular 80 subjects by chance alone. Selecting them is selecting coincidences.
+**Change the subjects and the coincidences are gone.**
+
+### What this package does about it
+
+Not "be careful" — it **measures the overstatement for you**.
+
+Take a dataset with **no signal at all**: every assay is random numbers, and the two
+groups genuinely do not differ.
 
 ```python
 from olink_panel import synth
-from olink_panel.validation import optimism_gap, batch_only_control
+from olink_panel.validation import optimism_gap
 
-data = synth.make_dataset(n_true_signal=0, effect_size=0.0)   # contains no signal
+data = synth.make_dataset(n_true_signal=0, effect_size=0.0)
 
 optimism_gap(data, positive="case")
-# {'honest_auc': 0.52, 'optimistic_auc': 0.86, 'optimism_gap': 0.34}
 ```
 
-Both numbers, always. The optimistic one is what a leaky pipeline reports on data
-containing nothing at all.
+Three values come back:
+
+| Value | What it is |
+| --- | --- |
+| `optimistic_auc` | What the four steps above would have reported — **it looks good** |
+| `honest_auc` | With assay selection moved *inside* the cross-validation — **it lands near a coin flip** |
+| `optimism_gap` | The difference: the part manufactured purely by choosing after seeing the answer |
+
+There is nothing in the data, and the first number is still publishable-looking.
+**A single AUC is therefore not interpretable on its own** — so every performance
+number here comes in a pair.
+
+### The trap that gets overlooked even more often
+
+The same procedure, pointed at *which plate a sample was run on* rather than at the
+subject's group:
 
 ```python
-batch_only_control(data, batch_column="batch").auc
+from olink_panel.validation import batch_only_control
+
+batch_only_control(data, batch_column="plate").auc
 ```
 
-The same pipeline pointed at batch membership instead of the outcome. If batch is
-more predictable than biology, the finding is technical. Run this whenever samples
-crossed more than one plate, run or site.
+If **the plate is more predictable than the disease**, what you found is the
+instrument, not the biology. Run this whenever samples crossed more than one plate,
+run or site.
 
-`olink-panel demo --batch-effect 2` rehearses exactly that: the outcome AUC stays
-respectable while the batch control reaches 0.999, and the CLI says so.
+`olink-panel demo --batch-effect 2` rehearses precisely that case: the outcome AUC
+stays respectable while the batch control comes out **near-perfect**, and the CLI
+says so outright:
+
+```text
+batch is more predictable than the outcome — treat any finding as technical
+```
 
 ## Modules
 

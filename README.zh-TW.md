@@ -13,33 +13,71 @@ olink-panel demo                        # 用合成資料完整跑一遍
 
 ## 為什麼有這個套件
 
-小樣本蛋白質組學有一種固定的失敗方式：拿手上全部的人去排序幾千個蛋白、挑出最好的幾個、
-做交叉驗證、然後發表一個 0.95 以上的 AUC。那個「保留」的 fold 從來沒被保留過——它參與了
-選特徵。數字換一批人就不見，而等你發現時，論文、panel 和麻煩都已經在了。
+### 一個幾乎每篇小樣本論文都會踩的坑
 
-這個套件的作法是把那個失敗**變成可以量測的東西**，而不是宣稱「原則上可以避免」。
+假設你有 40 位病人、40 位對照，每人測了 5000 個蛋白，要找出能區分兩組的標記。
+標準做法是這四步：
+
+1. 用**全部 80 個人**算出每個蛋白的 p 值，挑出最好的 20 個
+2. 把這 20 個蛋白丟進模型
+3. 做 5 折交叉驗證，得到 AUC 0.96
+4. 發表
+
+第 3 步看起來很嚴謹——每一折都留了「沒參與訓練」的測試資料。
+**但第 1 步已經看過那 80 個人全部了。**
+
+被挑中的那 20 個蛋白，是因為它們在**這 80 個人身上**剛好分得開才被選中的；
+而每一折的測試資料，也是從這 80 個人裡切出來的。
+所以測試資料從來沒有真正被保留過——它早就參與過「決定哪些蛋白值得看」。
+
+問題在於：5000 個蛋白裡，就算全部都是純雜訊，總會有幾十個「剛好」在你手上這 80 個人身上
+分得很開。挑出它們，等於在挑巧合。**換一批人，巧合就不見了。**
+
+### 這個套件怎麼處理
+
+不是叫你「小心一點」，而是**把高估的幅度直接算給你看**。
+
+拿一份**完全沒有訊號**的資料——每個蛋白都是隨機數字，兩組之間沒有任何真實差異：
 
 ```python
 from olink_panel import synth
-from olink_panel.validation import optimism_gap, batch_only_control
+from olink_panel.validation import optimism_gap
 
-data = synth.make_dataset(n_true_signal=0, effect_size=0.0)   # 裡面完全沒有訊號
+data = synth.make_dataset(n_true_signal=0, effect_size=0.0)
 
 optimism_gap(data, positive="case")
-# {'honest_auc': 0.52, 'optimistic_auc': 0.86, 'optimism_gap': 0.34}
 ```
 
-**永遠給兩個數字。** 樂觀的那個，是有洩漏的 pipeline 在一份什麼都沒有的資料上會報出來的值。
+回傳三個值：
+
+| 值 | 意思 |
+| --- | --- |
+| `optimistic_auc` | 照上面那四步做會報出來的值——**很好看** |
+| `honest_auc` | 把「挑蛋白」也放進交叉驗證**裡面**之後的值——**掉到擲硬幣附近** |
+| `optimism_gap` | 兩者的差，也就是純粹由「先看過答案再挑」製造出來的部分 |
+
+資料裡什麼都沒有，第一個數字卻漂亮得可以拿去投稿。
+**所以一個 AUC 單獨出現時是無法判讀的**——這個套件的每個效能數字都成對給。
+
+### 還有一個更常被忽略的陷阱
+
+同一套流程，改成預測「這管檢體上的是哪一片盤」，而不是預測病人分組：
 
 ```python
-batch_only_control(data, batch_column="batch").auc
+from olink_panel.validation import batch_only_control
+
+batch_only_control(data, batch_column="plate").auc
 ```
 
-同一條流程，改成預測「哪一批」而不是預測結果。**如果批次比生物學更好預測，這個發現是技術性的。**
-只要檢體跨過一片以上的盤、一次以上的上機或一個以上的中心，就該跑這一條。
+如果**盤比疾病更好預測**，那你找到的差異不是生物學，是儀器。
+只要檢體跨過一片以上的盤、一次以上的上機、或一個以上的中心，就該跑這一條。
 
-`olink-panel demo --batch-effect 2` 就是在演練這件事：outcome AUC 看起來還行，
-批次對照卻到 0.999，而 CLI 會直接把它印出來。
+`olink-panel demo --batch-effect 2` 演練的正是這個情境：疾病的 AUC 看起來還不錯，
+但批次對照**幾乎完美**，CLI 會直接把這句話印出來：
+
+```text
+batch is more predictable than the outcome — treat any finding as technical
+```
 
 ## 模組
 
