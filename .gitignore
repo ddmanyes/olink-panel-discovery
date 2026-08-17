@@ -1,0 +1,30 @@
+# Real data never enters this repository. The guard in tools/check_no_data.py
+# enforces this; the patterns below are the first line of defence, not the only one.
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.parquet
+*.feather
+*.npz
+*.h5
+*.joblib
+*.pkl
+data/
+raw/
+results/
+figures/
+!tests/fixtures/*.csv
+
+__pycache__/
+*.py[oc]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info
+.DS_Store
+.coverage
+coverage.xml
+htmlcov/
